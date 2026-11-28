@@ -204,6 +204,8 @@ sudo pacman -U ./leftovr-1.0.0-1-x86_64.pkg.tar.zst
 <img width="1920" height="1080" alt="leftovr" src="https://github.com/user-attachments/assets/5ec2199a-58d0-4d03-bdb4-f0e7e09faa46" />
 
 
+
+
 ## License
 
 Apache License 2.0 — Copyright 2026 Seraphael. See `LICENSE`.
