@@ -10,6 +10,13 @@ opens the app, and Bloc/Cubit state management keeps rebuilds fast and scoped.
 
 ## Run on Linux
 
+Once installed (see [Install on Arch / EndeavourOS](#install-on-arch--endeavouros)),
+launch the app from any terminal with:
+
+```bash
+leftovr
+```
+
 The release build is already in the repo:
 
 ```bash
