@@ -1,3 +1,4 @@
+<img width="1920" height="1080" alt="leftovr" src="https://github.com/user-attachments/assets/4889cfe0-b181-4b91-a1d1-c2fe7cf46a68" />
 # leftovr
 
 A refined, **100% offline-first** desktop app for keeping track of what's inside
@@ -201,6 +202,7 @@ sudo pacman -U ./leftovr-1.0.0-1-x86_64.pkg.tar.zst
 
 <img width="1920" height="1080" alt="Screenshot_20261120_145134" src="https://github.com/user-attachments/assets/75b1a537-495a-4c0c-bbe3-32e6c7a710e2" />
 <img width="1920" height="1080" alt="Screenshot_20261121_014312" src="https://github.com/user-attachments/assets/76b05e18-24cc-440a-ba3d-3ee93a8f9a53" />
+<img width="1920" height="1080" alt="leftovr" src="https://github.com/user-attachments/assets/5ec2199a-58d0-4d03-bdb4-f0e7e09faa46" />
 
 
 ## License
