@@ -1,4 +1,3 @@
-<img width="1920" height="1080" alt="leftovr" src="https://github.com/user-attachments/assets/4889cfe0-b181-4b91-a1d1-c2fe7cf46a68" />
 # leftovr
 
 A refined, **100% offline-first** desktop app for keeping track of what's inside
