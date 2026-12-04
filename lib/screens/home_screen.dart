@@ -98,6 +98,16 @@ class _HomeViewState extends State<_HomeView> {
   void _checkExpiry({bool silent = false}) {
     if (!mounted) return;
     final cubit = context.read<FridgeCubit>();
+    // Purge first so expired items leave the list and the monitor never
+    // reports an item that has already been removed.
+    unawaited(
+      cubit.removeExpiredItems().then<void>(
+        (_) {},
+        onError: (Object error, StackTrace _) {
+          debugPrint('Expired item cleanup failed: $error');
+        },
+      ),
+    );
     final monitor = ExpiryMonitor(cubit.notifiedIds);
     final alerts = monitor.check(cubit.expiryEntries);
     cubit.saveNotifiedIds(monitor.notified);

@@ -131,7 +131,9 @@ class FridgeCubit extends Cubit<FridgeState> {
   Future<void> load() async {
     final raw = _prefs.getString(_storageKey);
     final loaded = raw == null ? null : FridgeItem.decodeList(raw);
-    final items = loaded ?? FridgeItem.seed();
+    final all = loaded ?? FridgeItem.seed();
+    final now = DateTime.now();
+    final items = all.where((item) => !item.isExpiredAt(now)).toList();
     final planRaw = _prefs.getString(_planKey);
     emit(state.copyWith(
       items: items,
@@ -140,12 +142,37 @@ class FridgeCubit extends Cubit<FridgeState> {
       plannedMeals:
           planRaw == null ? const <PlannedMeal>[] : PlannedMeal.decodeList(planRaw),
     ));
+    _forgetNotified(_removedIds(all, items));
     await _persist();
   }
 
   Future<void> _persist() async {
     await _prefs.setString(_storageKey, FridgeItem.encodeList(state.items));
     await InventoryFile.write(state.items);
+  }
+
+  /// IDs present in [before] but absent from [after]. Comparing retained items
+  /// rather than collecting expired IDs means a duplicate ID cannot make an
+  /// unexpired item look removed.
+  static Set<String> _removedIds(
+    List<FridgeItem> before,
+    List<FridgeItem> after,
+  ) {
+    final kept = after.map((item) => item.id).toSet();
+    return before
+        .where((item) => !kept.contains(item.id))
+        .map((item) => item.id)
+        .toSet();
+  }
+
+  /// Drops notification bookkeeping for items that no longer exist, so the
+  /// stored set does not grow forever as expired items are removed.
+  void _forgetNotified(Set<String> ids) {
+    if (ids.isEmpty) return;
+    final notified = notifiedIds;
+    final before = notified.length;
+    notified.removeAll(ids);
+    if (notified.length != before) saveNotifiedIds(notified);
   }
 
   Future<void> _persistPlan() =>
@@ -205,6 +232,22 @@ class FridgeCubit extends Cubit<FridgeState> {
       ),
     );
     _persist();
+  }
+
+  /// Removes every item whose expiry date has passed and persists the change.
+  /// Called on load and by the in-app expiry timer so expired items disappear
+  /// without the user having to delete them by hand. Returns the count removed.
+  Future<int> removeExpiredItems({DateTime? now}) async {
+    final at = now ?? DateTime.now();
+    final before = state.items;
+    final items = before.where((item) => !item.isExpiredAt(at)).toList();
+    final removed = before.length - items.length;
+    if (removed == 0) return 0;
+
+    emit(state.copyWith(items: items, clearChangedId: true));
+    _forgetNotified(_removedIds(before, items));
+    await _persist();
+    return removed;
   }
 
   void changeQuantity(FridgeItem item, int delta) {
