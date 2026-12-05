@@ -112,6 +112,33 @@ void main() {
     expect(find.text('Add item'), findsWidgets);
   });
 
+  testWidgets('notification button opens the expiry alerts panel',
+      (tester) async {
+    await _openApp(tester);
+
+    await _tap(tester, find.byTooltip('Notifications'));
+
+    expect(find.text('Expiry alerts'), findsOneWidget);
+    expect(find.text('Leftover pasta'), findsWidgets);
+  });
+
+  testWidgets('notification panel closes on an outside tap and opens again',
+      (tester) async {
+    await _openApp(tester);
+
+    await _tap(tester, find.byTooltip('Notifications'));
+    expect(find.text('Expiry alerts'), findsOneWidget);
+
+    // A tap outside the popup should dismiss it, and the button must still be
+    // usable afterwards instead of staying stuck as "open".
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(find.text('Expiry alerts'), findsNothing);
+
+    await _tap(tester, find.byTooltip('Notifications'));
+    expect(find.text('Expiry alerts'), findsOneWidget);
+  });
+
   testWidgets('typing in search filters without leaving the page',
       (tester) async {
     await _openApp(tester);
