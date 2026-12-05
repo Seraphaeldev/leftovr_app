@@ -19,7 +19,10 @@ cd /path/to/leftovr
 
 `run_linux.sh` rebuilds automatically when `lib/`, `assets/`, `linux/`,
 `pubspec.yaml` or `pubspec.lock` is newer than the existing bundle, so pulled
-changes are never masked by a stale binary. To build or rebuild manually:
+changes are never masked by a stale binary. This script only affects runs from
+the source checkout; if you installed the app, see
+[Updating an installed build](#updating-an-installed-build). To build or rebuild
+manually:
 
 ```bash
 flutter build linux --release
@@ -200,6 +203,20 @@ cd /path/to/leftovr/arch
 ./rebuild.sh
 sudo pacman -U ./leftovr-1.0.0-1-x86_64.pkg.tar.zst
 ```
+
+### Updating an installed build
+
+The desktop launcher (`Exec=leftovr`) runs the packaged copy in `/opt/leftovr`,
+**not** the source checkout. After pulling changes, rebuild and reinstall the
+package, or the app will keep running the code it was installed with:
+
+```bash
+./arch/rebuild.sh
+sudo pacman -U ./arch/leftovr-1.0.0-1-x86_64.pkg.tar.zst
+```
+
+Then quit any running window and relaunch `leftovr`. Running `./run_linux.sh`
+or `flutter run` from the repo does not update the installed copy.
 
 <img width="1920" height="1080" alt="Screenshot_20261120_145134" src="https://github.com/user-attachments/assets/75b1a537-495a-4c0c-bbe3-32e6c7a710e2" />
 <img width="1920" height="1080" alt="Screenshot_20261121_014312" src="https://github.com/user-attachments/assets/76b05e18-24cc-440a-ba3d-3ee93a8f9a53" />
