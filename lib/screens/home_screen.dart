@@ -341,7 +341,7 @@ class _AlertBadge extends StatelessWidget {
         final count = state.count(ExpiryStatus.soon) +
             state.count(ExpiryStatus.expired);
 
-        return PopupMenuButton<void>(
+        return PopupMenuButton<Object?>(
           tooltip: 'Notifications',
           padding: EdgeInsets.zero,
           color: AppPalette.surface,
@@ -365,12 +365,11 @@ class _AlertBadge extends StatelessWidget {
                 .toList()
               ..sort((a, b) => a.expiry.compareTo(b.expiry));
             return [
-              PopupMenuItem<void>(
-                value: null,
-                enabled: false,
-                padding: EdgeInsets.zero,
-                child: _NotificationPanel(alerts: alerts),
-              ),
+              // A plain menu item would wrap the panel in an InkWell and pop
+              // the route as soon as it is tapped. A custom entry keeps the
+              // panel interactive (scrolling, hover) while the route still
+              // closes on an outside tap.
+              _NotificationMenuEntry(alerts: alerts),
             ];
           },
           child: Container(
@@ -405,6 +404,33 @@ class _AlertBadge extends StatelessWidget {
       },
     );
   }
+}
+
+/// A popup-menu entry that renders the notification panel as ordinary content.
+///
+/// Using a [PopupMenuItem] here would wrap the panel in a tappable menu row and
+/// dismiss the whole popup on the first tap, so scroll gestures and row taps
+/// would close the panel. A bare entry keeps the panel interactive while the
+/// route still closes on a tap outside it.
+class _NotificationMenuEntry extends PopupMenuEntry<Object?> {
+  const _NotificationMenuEntry({required this.alerts});
+
+  final List<FridgeItem> alerts;
+
+  @override
+  double get height => 400;
+
+  @override
+  bool represents(Object? value) => false;
+
+  @override
+  State<_NotificationMenuEntry> createState() => _NotificationMenuEntryState();
+}
+
+class _NotificationMenuEntryState extends State<_NotificationMenuEntry> {
+  @override
+  Widget build(BuildContext context) =>
+      _NotificationPanel(alerts: widget.alerts);
 }
 
 /// The dropdown shown by the notification badge. Lists everything that is

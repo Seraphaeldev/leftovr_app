@@ -10,14 +10,22 @@ opens the app, and Bloc/Cubit state management keeps rebuilds fast and scoped.
 
 ## Run on Linux
 
-The release build is already in the repo:
+Build (on first run or whenever the sources changed) and launch:
 
 ```bash
 cd /path/to/leftovr
 ./run_linux.sh
 ```
 
-Or directly:
+`run_linux.sh` rebuilds automatically when `lib/`, `assets/`, `linux/`,
+`pubspec.yaml` or `pubspec.lock` is newer than the existing bundle, so pulled
+changes are never masked by a stale binary. To build or rebuild manually:
+
+```bash
+flutter build linux --release
+```
+
+Then launch directly:
 
 ```bash
 ./build/linux/x64/release/bundle/leftovr
@@ -27,12 +35,6 @@ Development mode with hot reload:
 
 ```bash
 flutter run -d linux
-```
-
-To rebuild after changing Dart code:
-
-```bash
-flutter build linux
 ```
 
 Optional — register the app (with its icon) in your desktop menu:
