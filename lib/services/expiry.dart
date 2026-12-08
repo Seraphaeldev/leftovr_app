@@ -17,8 +17,10 @@ class ExpiryEntry {
 
   int daysLeft([DateTime? now]) {
     final t = now ?? DateTime.now();
-    final today = DateTime(t.year, t.month, t.day);
-    final date = DateTime(expiry.year, expiry.month, expiry.day);
+    // Compare calendar dates in UTC: local midnights can be 23/25 hours apart
+    // across a daylight-saving change, which would truncate .inDays to 0.
+    final today = DateTime.utc(t.year, t.month, t.day);
+    final date = DateTime.utc(expiry.year, expiry.month, expiry.day);
     return date.difference(today).inDays;
   }
 

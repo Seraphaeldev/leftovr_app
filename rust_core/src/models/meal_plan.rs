@@ -5,13 +5,13 @@ pub struct PlannedMeal {
     pub id: String,
     #[serde(rename = "recipeId")]
     pub recipe_id: String,
-    pub servings: i32,
+    pub servings: i64,
     pub slot: String,
 }
 
 impl PlannedMeal {
     #[must_use]
-    pub fn new(id: impl Into<String>, recipe_id: impl Into<String>, servings: i32, slot: impl Into<String>) -> Self {
+    pub fn new(id: impl Into<String>, recipe_id: impl Into<String>, servings: i64, slot: impl Into<String>) -> Self {
         Self {
             id: id.into(),
             recipe_id: recipe_id.into(),

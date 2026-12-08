@@ -166,7 +166,7 @@ pub struct FridgeItem {
     pub id: String,
     pub name: String,
     pub category: ItemCategory,
-    pub quantity: i32,
+    pub quantity: i64,
     pub unit: String,
     pub expiry: String, // YYYY-MM-DD for JSON compatibility
     #[serde(default)]
@@ -179,7 +179,7 @@ impl FridgeItem {
         id: impl Into<String>,
         name: impl Into<String>,
         category: ItemCategory,
-        quantity: i32,
+        quantity: i64,
         unit: impl Into<String>,
         expiry: Date,
         notes: impl Into<String>,
@@ -219,7 +219,7 @@ impl FridgeItem {
     }
 
     #[must_use]
-    pub fn with_quantity(&self, quantity: i32) -> Self {
+    pub fn with_quantity(&self, quantity: i64) -> Self {
         let mut next = self.clone();
         next.quantity = quantity;
         next

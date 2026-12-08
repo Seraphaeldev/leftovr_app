@@ -35,16 +35,24 @@ class RustBridge {
 
   DynamicLibrary _open() {
     final exeDir = File(Platform.resolvedExecutable).parent.path;
+    final fileName = Platform.isWindows
+        ? 'leftovr_core.dll'
+        : Platform.isMacOS
+            ? 'libleftovr_core.dylib'
+            : 'libleftovr_core.so';
     final candidates = <String>[
-      '$exeDir/lib/libleftovr_core.so',
-      '$exeDir/../lib/libleftovr_core.so',
+      '$exeDir/lib/$fileName',
+      '$exeDir/$fileName',
+      '$exeDir/../lib/$fileName',
+      '${Directory.current.path}/rust_core/target/release/$fileName',
+      '${Directory.current.path}/rust_core/target/debug/$fileName',
+      '${Directory.current.path}/../rust_core/target/debug/$fileName',
       '${Directory.current.path}/rust_core/target/release/libleftovr_core.so',
       '${Directory.current.path}/rust_core/target/debug/libleftovr_core.so',
-      '${Directory.current.path}/../rust_core/target/debug/libleftovr_core.so',
-      'libleftovr_core.so',
+      fileName,
     ];
     for (final path in candidates) {
-      if (File(path).existsSync() || !path.contains('/')) {
+      if (File(path).existsSync() || !path.contains(Platform.pathSeparator)) {
         try {
           return DynamicLibrary.open(path);
         } catch (_) {
@@ -53,7 +61,7 @@ class RustBridge {
       }
     }
     throw StateError(
-      'Could not load libleftovr_core.so. Build it with: (cd rust_core && cargo build)',
+      'Could not load $fileName. Build it with: (cd rust_core && cargo build --release)',
     );
   }
 

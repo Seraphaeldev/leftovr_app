@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:leftovr/cubit/fridge_cubit.dart';
 import 'package:leftovr/main.dart';
 import 'package:leftovr/models/fridge_item.dart';
 import 'package:leftovr/models/meal_plan.dart';
@@ -90,6 +91,16 @@ void main() {
     expect(splashOpacity().opacity, lessThan(1.0)); // easing out
   });
 
+  testWidgets('expired items are removed automatically when the app opens',
+      (tester) async {
+    await _openApp(tester);
+
+    // The seed contains an item dated yesterday; it must not stay in the list.
+    expect(find.text('Chicken breast'), findsNothing);
+    // An item expiring today is still usable and stays put.
+    expect(find.text('Leftover pasta'), findsOneWidget);
+  });
+
   testWidgets('home shows the inventory with images and controls',
       (tester) async {
     await _openApp(tester);
@@ -99,6 +110,33 @@ void main() {
     expect(find.text('Milk'), findsOneWidget);
     expect(find.byType(Image), findsWidgets);
     expect(find.text('Add item'), findsWidgets);
+  });
+
+  testWidgets('notification button opens the expiry alerts panel',
+      (tester) async {
+    await _openApp(tester);
+
+    await _tap(tester, find.byTooltip('Notifications'));
+
+    expect(find.text('Expiry alerts'), findsOneWidget);
+    expect(find.text('Leftover pasta'), findsWidgets);
+  });
+
+  testWidgets('notification panel closes on an outside tap and opens again',
+      (tester) async {
+    await _openApp(tester);
+
+    await _tap(tester, find.byTooltip('Notifications'));
+    expect(find.text('Expiry alerts'), findsOneWidget);
+
+    // A tap outside the popup should dismiss it, and the button must still be
+    // usable afterwards instead of staying stuck as "open".
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(find.text('Expiry alerts'), findsNothing);
+
+    await _tap(tester, find.byTooltip('Notifications'));
+    expect(find.text('Expiry alerts'), findsOneWidget);
   });
 
   testWidgets('typing in search filters without leaving the page',
@@ -319,6 +357,142 @@ void main() {
       3,
     );
     expect(const QuickEntryParser().parse('   '), isNull);
+  });
+
+  test('expiry is compared by calendar day, not elapsed hours', () {
+    final item = FridgeItem(
+      name: 'Yogurt',
+      category: ItemCategory.dairy,
+      expiry: DateTime(2026, 3, 8),
+    );
+
+    expect(item.isExpiredAt(DateTime(2026, 3, 8, 23, 59)), isFalse);
+    expect(item.isExpiredAt(DateTime(2026, 3, 9, 0, 1)), isTrue);
+  });
+
+  test('loading removes items whose expiry date has passed', () async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    SharedPreferences.setMockInitialValues({
+      'fridge_items_v1': FridgeItem.encodeList([
+        FridgeItem(
+          id: 'expired',
+          name: 'Old milk',
+          category: ItemCategory.dairy,
+          expiry: today.subtract(const Duration(days: 1)),
+        ),
+        FridgeItem(
+          id: 'fresh',
+          name: 'New milk',
+          category: ItemCategory.dairy,
+          expiry: today.add(const Duration(days: 2)),
+        ),
+      ]),
+      'expiry_notified_v1': ExpiryMonitor({'expired', 'fresh'}).encode(),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final cubit = FridgeCubit(prefs);
+
+    await cubit.load();
+
+    expect(cubit.state.items.map((item) => item.id), ['fresh']);
+    // Stale notification bookkeeping is dropped along with the item.
+    expect(cubit.notifiedIds, isNot(contains('expired')));
+    expect(cubit.notifiedIds, contains('fresh'));
+    expect(prefs.getString('fridge_items_v1'), isNot(contains('Old milk')));
+  });
+
+  test('loading keeps a fresh item that shares an expired id', () async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    SharedPreferences.setMockInitialValues({
+      'fridge_items_v1': FridgeItem.encodeList([
+        FridgeItem(
+          id: 'same',
+          name: 'Old milk',
+          category: ItemCategory.dairy,
+          expiry: today.subtract(const Duration(days: 1)),
+        ),
+        FridgeItem(
+          id: 'same',
+          name: 'New milk',
+          category: ItemCategory.dairy,
+          expiry: today.add(const Duration(days: 2)),
+        ),
+      ]),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final cubit = FridgeCubit(prefs);
+
+    await cubit.load();
+
+    expect(cubit.state.items.map((item) => item.name), ['New milk']);
+  });
+
+  test('removeExpiredItems keeps a fresh item that shares an expired id',
+      () async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    SharedPreferences.setMockInitialValues({
+      'fridge_items_v1': FridgeItem.encodeList([
+        FridgeItem(
+          id: 'same',
+          name: 'Old milk',
+          category: ItemCategory.dairy,
+          expiry: today.add(const Duration(days: 1)),
+        ),
+        FridgeItem(
+          id: 'same',
+          name: 'New milk',
+          category: ItemCategory.dairy,
+          expiry: today.add(const Duration(days: 9)),
+        ),
+      ]),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final cubit = FridgeCubit(prefs);
+    await cubit.load();
+    expect(cubit.state.items, hasLength(2));
+
+    final removed = await cubit.removeExpiredItems(
+      now: today.add(const Duration(days: 2)),
+    );
+
+    expect(removed, 1);
+    expect(cubit.state.items.map((item) => item.name), ['New milk']);
+  });
+
+  test('removeExpiredItems purges only dates already in the past', () async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    SharedPreferences.setMockInitialValues({
+      'fridge_items_v1': FridgeItem.encodeList([
+        FridgeItem(
+          id: 'soon',
+          name: 'Soon bread',
+          category: ItemCategory.other,
+          expiry: today.add(const Duration(days: 1)),
+        ),
+        FridgeItem(
+          id: 'later',
+          name: 'Later bread',
+          category: ItemCategory.other,
+          expiry: today.add(const Duration(days: 5)),
+        ),
+      ]),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final cubit = FridgeCubit(prefs);
+    await cubit.load();
+    expect(cubit.state.items, hasLength(2));
+
+    final removed = await cubit.removeExpiredItems(
+      now: today.add(const Duration(days: 2)),
+    );
+
+    expect(removed, 1);
+    expect(cubit.state.items.map((item) => item.id), ['later']);
+    expect(prefs.getString('fridge_items_v1'), isNot(contains('Soon bread')));
   });
 
   test('expiry monitor reports each crossing once', () {

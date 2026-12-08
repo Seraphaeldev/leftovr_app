@@ -3,13 +3,13 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecipeIngredient {
     pub name: String,
-    pub quantity: i32,
+    pub quantity: i64,
     pub unit: String,
 }
 
 impl RecipeIngredient {
     #[must_use]
-    pub fn new(name: impl Into<String>, quantity: i32, unit: impl Into<String>) -> Self {
+    pub fn new(name: impl Into<String>, quantity: i64, unit: impl Into<String>) -> Self {
         Self {
             name: name.into(),
             quantity,
@@ -23,7 +23,7 @@ pub struct Recipe {
     pub id: String,
     pub title: String,
     pub minutes: i32,
-    pub servings: i32,
+    pub servings: i64,
     pub ingredients: Vec<RecipeIngredient>,
     pub steps: Vec<String>,
 }

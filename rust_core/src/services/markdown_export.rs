@@ -5,7 +5,7 @@ use crate::models::recipe::Recipe;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShoppingItem {
     pub name: String,
-    pub quantity: i32,
+    pub quantity: i64,
     pub unit: String,
 }
 
@@ -13,13 +13,13 @@ pub struct ShoppingItem {
 struct Need {
     name: String,
     unit: String,
-    quantity: i32,
+    quantity: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StockItem {
     pub name: String,
-    pub quantity: i32,
+    pub quantity: i64,
     pub unit: String,
 }
 
@@ -44,14 +44,14 @@ pub fn shopping_list(plan: &[PlannedMeal], stock: &[StockItem]) -> Vec<ShoppingI
             });
             let scaled = ((ingredient.quantity as f64) * (meal.servings as f64)
                 / (recipe.servings as f64))
-                .ceil() as i32;
+                .ceil() as i64;
             need.quantity += scaled;
         }
     }
 
     let mut totals: std::collections::BTreeMap<String, ShoppingItem> = std::collections::BTreeMap::new();
     for need in needs.values() {
-        let available: i32 = stock
+        let available: i64 = stock
             .iter()
             .filter(|s| matches_name(&s.name, &need.name))
             .map(|s| available_in_unit(s, &need.unit))
@@ -80,7 +80,7 @@ pub fn shopping_list(plan: &[PlannedMeal], stock: &[StockItem]) -> Vec<ShoppingI
     items
 }
 
-fn available_in_unit(item: &StockItem, unit: &str) -> i32 {
+fn available_in_unit(item: &StockItem, unit: &str) -> i64 {
     if normalize_unit(&item.unit) == normalize_unit(unit) {
         item.quantity
     } else {

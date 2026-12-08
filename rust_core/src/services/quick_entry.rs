@@ -3,7 +3,7 @@ use crate::models::fridge_item::{Date, FridgeItem, ItemCategory};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuickEntry {
     pub name: String,
-    pub quantity: i32,
+    pub quantity: i64,
     pub unit: String,
     pub category: ItemCategory,
     pub expiry: Date,
@@ -118,18 +118,18 @@ pub fn parse(raw: &str, today: Date) -> Option<QuickEntry> {
         } else if contains_word(&working, "today") {
             days = 0;
             date_set = true;
-        } else if working.contains("next week") {
+        } else if find_next_week(&working).is_some() {
             days = 7;
             date_set = true;
         }
         working = replace_word(&working, "tomorrow", " ");
         working = replace_word(&working, "today", " ");
-        working = working.replace("next week", " ");
+        working = replace_next_week(&working);
     }
     let _ = date_set;
 
     // Quantity: leading "2 milk" or "x2 milk".
-    let mut quantity: i32 = 1;
+    let mut quantity: i64 = 1;
     if let Some((full, q)) = find_leading_quantity(&working) {
         quantity = q;
         working = working.replacen(&full, " ", 1);
@@ -204,23 +204,26 @@ fn contains_word(haystack: &str, needle: &str) -> bool {
 fn replace_word(haystack: &str, needle: &str, replacement: &str) -> String {
     let mut out = String::new();
     let mut i = 0;
-    let bytes = haystack.as_bytes();
-    let needle_bytes = needle.as_bytes();
-    while i < bytes.len() {
-        let is_start = i == 0 || !char_is_word(bytes[i - 1] as char);
-        let end = i + needle_bytes.len();
-        let is_end = end == bytes.len() || !char_is_word(bytes.get(end).copied().unwrap_or(b' ') as char);
-        if is_start
-            && end <= bytes.len()
-            && &bytes[i..end] == needle_bytes
-            && is_end
-        {
+    while i < haystack.len() {
+        let rest = &haystack[i..];
+        let Some(rel) = rest.find(needle) else {
+            out.push_str(rest);
+            break;
+        };
+        let start = i + rel;
+        let end = start + needle.len();
+        let before_ok = start == 0 || !haystack[..start].chars().next_back().is_some_and(char_is_word);
+        let after_ok = end == haystack.len() || !haystack[end..].chars().next().is_some_and(char_is_word);
+        if before_ok && after_ok {
+            out.push_str(&haystack[i..start]);
             out.push_str(replacement);
             i = end;
         } else {
-            let ch = haystack[i..].chars().next().unwrap();
+            // advance by one char to avoid getting stuck
+            out.push_str(&haystack[i..start]);
+            let ch = haystack[start..].chars().next().unwrap();
             out.push(ch);
-            i += ch.len_utf8();
+            i = start + ch.len_utf8();
         }
     }
     out
@@ -230,27 +233,81 @@ fn char_is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-fn find_iso_date(s: &str) -> Option<(String, String)> {
-    // match YYYY-MM-DD
-    let bytes = s.as_bytes();
+fn find_next_week(s: &str) -> Option<(usize, usize)> {
+    let lower = s.to_lowercase();
     let mut i = 0;
-    while i + 10 <= bytes.len() {
-        let window = &s[i..i + 10];
-        if window.chars().count() == 10 {
-            let b: Vec<char> = window.chars().collect();
-            if b[4] == '-' && b[7] == '-'
-                && b[0..4].iter().all(|c| c.is_ascii_digit())
-                && b[5..7].iter().all(|c| c.is_ascii_digit())
-                && b[8..10].iter().all(|c| c.is_ascii_digit())
-            {
-                let is_start = i == 0 || !char_is_word(bytes[i - 1] as char);
-                let is_end = i + 10 == bytes.len() || !char_is_word(bytes.get(i + 10).copied().unwrap_or(b' ') as char);
-                if is_start && is_end {
-                    return Some((window.to_string(), window.to_string()));
-                }
+    while i < lower.len() {
+        let Some(rel) = lower[i..].find("next") else {
+            return None;
+        };
+        let start = i + rel;
+        let after_next = start + "next".len();
+        let before_ok = start == 0 || !lower[..start].chars().next_back().is_some_and(char_is_word);
+        if !before_ok {
+            i = start + "next".len();
+            continue;
+        }
+        let mut j = after_next;
+        let mut saw_space = false;
+        while j < lower.len() {
+            let ch = lower[j..].chars().next().unwrap();
+            if ch.is_whitespace() {
+                saw_space = true;
+                j += ch.len_utf8();
+            } else {
+                break;
             }
         }
-        i += 1;
+        if !saw_space {
+            i = after_next;
+            continue;
+        }
+        if lower[j..].starts_with("week") {
+            let end = j + "week".len();
+            let after_ok = end == lower.len() || !lower[end..].chars().next().is_some_and(char_is_word);
+            if after_ok {
+                return Some((start, end));
+            }
+        }
+        i = after_next;
+    }
+    None
+}
+
+fn replace_next_week(s: &str) -> String {
+    let mut out = s.to_string();
+    while let Some((start, end)) = find_next_week(&out) {
+        out.replace_range(start..end, " ");
+    }
+    out
+}
+
+fn find_iso_date(s: &str) -> Option<(String, String)> {
+    // match YYYY-MM-DD on char boundaries
+    let chars: Vec<(usize, char)> = s.char_indices().collect();
+    if chars.len() < 10 {
+        return None;
+    }
+    for w in 0..=chars.len() - 10 {
+        let start = chars[w].0;
+        let end = if w + 10 < chars.len() { chars[w + 10].0 } else { s.len() };
+        let window = &s[start..end];
+        let b: Vec<char> = window.chars().collect();
+        if b.len() != 10 {
+            continue;
+        }
+        if b[4] == '-'
+            && b[7] == '-'
+            && b[0..4].iter().all(|c| c.is_ascii_digit())
+            && b[5..7].iter().all(|c| c.is_ascii_digit())
+            && b[8..10].iter().all(|c| c.is_ascii_digit())
+        {
+            let before_ok = start == 0 || !s[..start].chars().next_back().is_some_and(char_is_word);
+            let after_ok = end == s.len() || !s[end..].chars().next().is_some_and(char_is_word);
+            if before_ok && after_ok {
+                return Some((window.to_string(), window.to_string()));
+            }
+        }
     }
     None
 }
@@ -299,7 +356,7 @@ fn find_relative_days(s: &str) -> Option<(String, i64, bool)> {
     None
 }
 
-fn find_leading_quantity(s: &str) -> Option<(String, i32)> {
+fn find_leading_quantity(s: &str) -> Option<(String, i64)> {
     let trimmed = s.trim_start();
     let offset = s.len() - trimmed.len();
     let mut chars = trimmed.char_indices();
@@ -322,7 +379,7 @@ fn find_leading_quantity(s: &str) -> Option<(String, i32)> {
         return None;
     }
     let num_str = &trimmed[..end];
-    let n: i32 = num_str.parse().ok()?;
+    let n: i64 = num_str.parse().ok()?;
     // include trailing spaces in the matched token for replacement
     let mut full_end = end;
     for (i, c) in rest.char_indices() {
@@ -337,7 +394,7 @@ fn find_leading_quantity(s: &str) -> Option<(String, i32)> {
     Some((trimmed[..full_end].to_string(), n))
 }
 
-fn find_x_quantity(s: &str) -> Option<(String, i32)> {
+fn find_x_quantity(s: &str) -> Option<(String, i64)> {
     // find \bx\s*(\d+)\b
     let bytes = s.as_bytes();
     let chars: Vec<(usize, char)> = s.char_indices().collect();
@@ -360,7 +417,7 @@ fn find_x_quantity(s: &str) -> Option<(String, i32)> {
                     let after_ok = end_byte == s.len() || !char_is_word(bytes.get(end_byte).copied().unwrap_or(b' ') as char);
                     if after_ok {
                         let num_str: String = chars[num_start..j].iter().map(|(_, c)| *c).collect();
-                        if let Ok(n) = num_str.parse::<i32>() {
+                        if let Ok(n) = num_str.parse::<i64>() {
                             return Some((s[pos..end_byte].to_string(), n));
                         }
                     }
@@ -430,5 +487,19 @@ mod tests {
     #[test]
     fn empty_returns_none() {
         assert!(parse("   ", today()).is_none());
+    }
+
+    #[test]
+    fn utf8_name_does_not_panic() {
+        let e = parse("café latte 2026-12-10", today()).unwrap();
+        assert_eq!(e.name, "Café Latte");
+        assert_eq!(e.expiry, Date::new(2026, 12, 10));
+    }
+
+    #[test]
+    fn next_week_double_space() {
+        let e = parse("milk next  week", today()).unwrap();
+        assert_eq!(e.name, "Milk");
+        assert_eq!(e.expiry, Date::new(2026, 12, 15));
     }
 }

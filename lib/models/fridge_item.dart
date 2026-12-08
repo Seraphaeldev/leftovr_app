@@ -65,13 +65,22 @@ class FridgeItem {
         notes: notes,
       );
 
-  /// Whole days until the expiry date. Negative means already past it.
-  int get daysLeft {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final date = DateTime(expiry.year, expiry.month, expiry.day);
+  /// Whole days from [now] until the expiry date. Negative means already past
+  /// it. The date is injectable so expiry cleanup can be tested
+  /// deterministically.
+  int daysLeftAt(DateTime now) {
+    // Compare calendar dates in UTC: local midnights can be 23/25 hours apart
+    // across a daylight-saving change, which would truncate .inDays to 0.
+    final today = DateTime.utc(now.year, now.month, now.day);
+    final date = DateTime.utc(expiry.year, expiry.month, expiry.day);
     return date.difference(today).inDays;
   }
+
+  /// Whole days until the expiry date. Negative means already past it.
+  int get daysLeft => daysLeftAt(DateTime.now());
+
+  /// Whether the expiry date has already passed on [now]'s day.
+  bool isExpiredAt(DateTime now) => daysLeftAt(now) < 0;
 
   ExpiryStatus get status {
     final days = daysLeft;
