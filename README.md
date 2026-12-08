@@ -10,6 +10,8 @@ opens the app, and Bloc/Cubit state management keeps rebuilds fast and scoped.
 
 ## Run on Linux
 
+Requires Flutter and a Rust toolchain (`cargo`) for the local core library.
+
 Build (on first run or whenever the sources changed) and launch:
 
 ```bash
@@ -17,15 +19,18 @@ cd /path/to/leftovr
 ./run_linux.sh
 ```
 
-`run_linux.sh` rebuilds automatically when `lib/`, `assets/`, `linux/`,
-`pubspec.yaml` or `pubspec.lock` is newer than the existing bundle, so pulled
-changes are never masked by a stale binary. This script only affects runs from
-the source checkout; if you installed the app, see
-[Updating an installed build](#updating-an-installed-build). To build or rebuild
-manually:
+`run_linux.sh` builds the Rust core, rebuilds the Flutter bundle automatically
+when `lib/`, `assets/`, `linux/`, `rust_core/`, `pubspec.yaml` or `pubspec.lock`
+is newer than the existing bundle, and copies `libleftovr_core.so` into the
+bundle. This script only affects runs from the source checkout; if you installed
+the app, see [Updating an installed build](#updating-an-installed-build).
+
+To build manually:
 
 ```bash
+(cd rust_core && cargo build --release)
 flutter build linux --release
+cp rust_core/target/release/libleftovr_core.so build/linux/x64/release/bundle/lib/
 ```
 
 Then launch directly:
@@ -90,9 +95,11 @@ The source artwork is `artwork/icon.svg`. Derived assets:
 ## Project architecture
 
 leftovr is one Flutter desktop app with a deliberately small dependency surface:
-no HTTP client, no database engine and no sync service. The Dart application is
-shared by both platforms; `linux/` and `windows/` are thin native runner shells
-that only host the Flutter engine, provide the window, and embed the icon.
+no HTTP client, no database engine and no sync service. The Flutter/Dart UI is
+shared by both platforms; a small Rust core (`rust_core/`) handles quick-entry
+parsing, recipe matching, shopping-list computation, and expiry reporting, loaded
+locally via Dart FFI. `linux/` and `windows/` are thin native runner shells that
+only host the Flutter engine, provide the window, and embed the icon.
 
 ### Layout
 
@@ -106,12 +113,13 @@ lib/
 │   ├── fridge_item.dart      inventory item, category, expiry status, JSON codec
 │   ├── meal_plan.dart        planned meal: recipe id, servings, slot
 │   └── recipe.dart           built-in catalog of ten recipes + ingredients
-├── services/                 pure-Dart business logic, all local
-│   ├── quick_entry.dart      natural-language quick-entry parser
-│   ├── recipe_matcher.dart   scores recipes against current stock
-│   ├── markdown_export.dart  aggregates demand, subtracts stock, renders Markdown
+├── services/                 local business logic (UI-facing Dart wrappers)
+│   ├── quick_entry.dart      quick-entry wrapper over the Rust core
+│   ├── recipe_matcher.dart   recipe matching wrapper over the Rust core
+│   ├── markdown_export.dart  shopping-list/Markdown wrapper over the Rust core
 │   ├── inventory_file.dart   JSON mirror at ~/.leftovr/inventory.json
-│   └── expiry.dart           expiry report shared by the app and the CLI
+│   ├── expiry.dart           expiry report wrapper shared by app and CLI
+│   └── rust_bridge.dart      Dart FFI loader/bindings for the Rust core
 ├── screens/
 │   ├── splash_screen.dart    dot-matrix boot animation (tap to skip)
 │   └── home_screen.dart      three-pane workspace + global keyboard shortcuts
@@ -126,6 +134,7 @@ bin/expiry.dart               standalone CLI entry point (dart compile exe)
 scripts/leftovr-expiry.*      systemd service and daily timer units
 arch/PKGBUILD, rebuild.sh     Arch package, wrapper launcher, compiled CLI
 linux/, windows/              native runners, desktop entry, embedded icons
+rust_core/                    Rust core library (FFI) for parsing/matching/expiry
 artwork/ → assets/            SVG sources → derived PNG/ICO assets
 test/widget_test.dart         widget and logic regression tests
 ```
@@ -147,9 +156,10 @@ quick entry / add dialog ──► FridgeCubit ──► FridgeState ──► t
 ```
 
 Recipe matching and the shopping list are computed on demand from in-memory
-state plus the built-in catalog; they are never cached to disk or fetched. The
-offline boundary is visible in `pubspec.yaml`: the only runtime dependencies are
-`shared_preferences`, `flutter_bloc`, `equatable` and `cupertino_icons`.
+state plus the built-in catalog via the local Rust core (FFI); they are never
+cached to disk or fetched. The offline boundary is visible in `pubspec.yaml`:
+runtime dependencies are `shared_preferences`, `flutter_bloc`, `equatable`,
+`cupertino_icons`, and `ffi` for the local Rust core (no network).
 
 ## Keyboard shortcuts
 
@@ -172,7 +182,8 @@ offline boundary is visible in `pubspec.yaml`: the only runtime dependencies are
 ## Expiry CLI and system timer
 
 The app mirrors the inventory to `~/.leftovr/inventory.json` (override with
-`LEFTOVR_DATA_DIR`). A dependency-free CLI reads it:
+`LEFTOVR_DATA_DIR`). A small CLI reads it (uses the same Rust core; build it
+first with `cargo build --release` in `rust_core/`, or run `./run_linux.sh` once):
 
 ```bash
 cd /path/to/leftovr
@@ -189,10 +200,10 @@ systemctl --user daemon-reload
 systemctl --user enable --now leftovr-expiry.timer
 ```
 
-The Arch package installs a standalone `leftovr-expiry` CLI at `/opt/leftovr`;
-the timer runs that local binary. From a source checkout without the package,
-change `ExecStart` to `dart run <repo>/bin/expiry.dart`. Nothing leaves your
-computer.
+The Arch package installs a standalone `leftovr-expiry` CLI and the Rust core
+library at `/opt/leftovr`; the timer runs that local binary. From a source
+checkout without the package, change `ExecStart` to `dart run <repo>/bin/expiry.dart`.
+Nothing leaves your computer.
 
 ## Install on Arch 
 
