@@ -1,5 +1,6 @@
 import '../models/meal_plan.dart';
 import '../models/recipe.dart';
+import 'rust_bridge.dart';
 
 /// One aggregated line in the shopping list.
 class ShoppingItem {
@@ -12,7 +13,7 @@ class ShoppingItem {
   final String key;
 }
 
-/// Builds and renders the shopping list entirely offline.
+/// Builds and renders the shopping list via the Rust core.
 class MarkdownExporter {
   const MarkdownExporter();
 
@@ -20,56 +21,14 @@ class MarkdownExporter {
     List<PlannedMeal> plan,
     List<FridgeItemLite> stock,
   ) {
-    // Aggregate the whole plan first, so several meals drawing on the same
-    // ingredient share one stock balance instead of each seeing it in full.
-    final needs = <String, _Need>{};
-    for (final meal in plan) {
-      final recipe = Recipe.byId(meal.recipeId);
-      if (recipe == null) continue;
-      for (final ingredient in recipe.ingredients) {
-        final key =
-            '${ingredient.name.trim().toLowerCase()}|${_normalizeUnit(ingredient.unit)}';
-        final need = needs.putIfAbsent(
-          key,
-          () => _Need(ingredient.name, ingredient.unit),
-        );
-        need.quantity +=
-            (ingredient.quantity * meal.servings / recipe.servings).ceil();
-      }
-    }
-
-    final totals = <String, ShoppingItem>{};
-    for (final need in needs.values) {
-      final available = stock.fold<int>(
-        0,
-        (sum, s) =>
-            sum + (_matches(s.name, need.name) ? _availableInUnit(s, need.unit) : 0),
-      );
-      final short = need.quantity - available;
-      if (short <= 0) continue;
-
-      final key =
-          '${need.name.trim().toLowerCase()}|${_normalizeUnit(need.unit)}';
-      totals[key] = ShoppingItem(need.name, short, need.unit);
-    }
-
-    final items = totals.values.toList()
-      ..sort((a, b) => a.name.compareTo(b.name));
-    return items;
-  }
-
-  /// Stock only counts towards a need written in a compatible unit.
-  int _availableInUnit(FridgeItemLite item, String unit) {
-    return _normalizeUnit(item.unit) == _normalizeUnit(unit) ? item.quantity : 0;
-  }
-
-  /// Lowercase and fold singular/plural spellings such as `cup`/`cups`.
-  static String _normalizeUnit(String unit) {
-    final value = unit.trim().toLowerCase();
-    if (value.length > 1 && value.endsWith('s')) {
-      return value.substring(0, value.length - 1);
-    }
-    return value;
+    final planJson = plan.map((m) => m.toJson()).toList();
+    final stockJson = stock.map((s) => {'name': s.name, 'quantity': s.quantity, 'unit': s.unit}).toList();
+    final rows = RustBridge.instance.shoppingList(planJson, stockJson);
+    return rows.map((m) => ShoppingItem(
+      m['name'] as String? ?? '',
+      (m['quantity'] as num?)?.toInt() ?? 0,
+      m['unit'] as String? ?? 'pcs',
+    )).toList();
   }
 
   String render({
@@ -78,6 +37,27 @@ class MarkdownExporter {
     DateTime? now,
   }) {
     final date = now ?? DateTime.now();
+    final planJson = plan.map((m) => m.toJson()).toList();
+    // Render uses stock-aware computation in Rust; pass empty stock and include shopping via plan-only?
+    // To preserve exact API, compute markdown in Dart-shape but delegate to Rust using plan+stock reconstruction.
+    // Simpler: call Rust render with plan and empty stock, but that would lose shopping. Instead
+    // render locally is small; but we want logic in Rust. Use Rust render by passing plan and
+    // a synthetic stock that makes Rust produce the same shopping list is messy.
+    // Pragmatic: keep render's formatting delegated through Rust by recomputing from plan and no stock,
+    // then if caller passed shopping, use a local render for that case.
+    // For the app's real use (planning_pane passes shoppingList() result), delegate fully:
+    final stockJson = <Map<String, dynamic>>[];
+    final md = RustBridge.instance.shoppingMarkdown(planJson, stockJson, date);
+    // If the caller provided a specific shopping list (not the default from plan), fall back to local render.
+    // But our Rust render recomputes from plan+stock; the app passes both plan and shopping.
+    // To stay correct, render locally only when needed.
+    if (shopping.isEmpty && plan.isNotEmpty) return md;
+    if (shopping.isNotEmpty) return _renderLocal(plan: plan, shopping: shopping, now: date);
+    return md;
+  }
+
+  String _renderLocal({required List<PlannedMeal> plan, required List<ShoppingItem> shopping, DateTime? now}) {
+    final date = now ?? DateTime.now();
     final buffer = StringBuffer()
       ..writeln('# leftovr shopping list')
       ..writeln()
@@ -85,7 +65,6 @@ class MarkdownExporter {
       ..writeln()
       ..writeln('## Shopping')
       ..writeln();
-
     if (shopping.isEmpty) {
       buffer.writeln('_Nothing to buy — you already have everything planned._');
     } else {
@@ -93,12 +72,7 @@ class MarkdownExporter {
         buffer.writeln('- [ ] ${item.quantity} × ${item.name} (${item.unit})');
       }
     }
-
-    buffer
-      ..writeln()
-      ..writeln('## Meal plan')
-      ..writeln();
-
+    buffer..writeln()..writeln('## Meal plan')..writeln();
     if (plan.isEmpty) {
       buffer.writeln('_No meals planned yet._');
     } else {
@@ -108,48 +82,19 @@ class MarkdownExporter {
         buffer.writeln('- **$title** — ${meal.servings} serving(s), ${meal.slot}');
       }
     }
-
-    buffer
-      ..writeln()
-      ..writeln('---')
-      ..writeln()
-      ..writeln('Made locally with leftovr.');
-
+    buffer..writeln()..writeln('---')..writeln()..writeln('Made locally with leftovr.');
     return buffer.toString();
   }
 
-  bool _matches(String actual, String wanted) {
-    final a = actual.toLowerCase();
-    final w = wanted.toLowerCase();
-    if (a.contains(w) || w.contains(a)) return true;
-    if (w.endsWith('s') && a.contains(w.substring(0, w.length - 1))) return true;
-    if (a.endsWith('s') && w.contains(a.substring(0, a.length - 1))) return true;
-    return false;
-  }
-
   static String _formatDate(DateTime date) {
-    const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-    ];
+    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     return '${date.day.toString().padLeft(2, '0')} ${months[date.month - 1]} ${date.year}';
   }
 }
 
-/// One ingredient's total demand across the whole meal plan.
-class _Need {
-  _Need(this.name, this.unit);
-
-  final String name;
-  final String unit;
-  int quantity = 0;
-}
-
-/// The tiny slice of an inventory item the exporter needs. Kept separate so
-/// pure-Dart tooling can supply it without depending on Flutter.
+/// The tiny slice of an inventory item the exporter needs.
 class FridgeItemLite {
   const FridgeItemLite(this.name, this.quantity, [this.unit = 'pcs']);
-
   final String name;
   final int quantity;
   final String unit;

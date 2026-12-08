@@ -127,6 +127,14 @@ if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
     COMPONENT Runtime)
 endif()
 
+# Bundle the Rust core library when present (built by run_linux.sh / arch/rebuild.sh).
+set(LEFTOVR_RUST_CORE "${CMAKE_CURRENT_SOURCE_DIR}/../rust_core/target/release/libleftovr_core.so")
+install(CODE "
+  if(EXISTS \"${LEFTOVR_RUST_CORE}\")
+    file(COPY \"${LEFTOVR_RUST_CORE}\" DESTINATION \"${INSTALL_BUNDLE_LIB_DIR}\")
+  endif()
+" COMPONENT Runtime)
+
 # Desktop entry and application icon.
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/leftovr.desktop"
   DESTINATION "${CMAKE_INSTALL_PREFIX}/share/applications"

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'rust_bridge.dart';
+
 /// The minimal facts the expiry monitor needs. Shared by the desktop app and
 /// the CLI so both calculate freshness exactly the same way.
 class ExpiryEntry {
@@ -102,46 +104,20 @@ class ExpiryMonitor {
 
   /// Plain-text report used by the CLI and by systemd/cron timers.
   static String report(List<ExpiryEntry> entries, {DateTime? now}) {
-    final expired = <ExpiryEntry>[];
-    final soon = <ExpiryEntry>[];
-    for (final entry in entries) {
-      final days = entry.daysLeft(now);
-      if (days < 0) {
-        expired.add(entry);
-      } else if (days <= 3) {
-        soon.add(entry);
-      }
-    }
-    expired.sort((a, b) => a.daysLeft(now).compareTo(b.daysLeft(now)));
-    soon.sort((a, b) => a.daysLeft(now).compareTo(b.daysLeft(now)));
-
-    final buffer = StringBuffer()
-      ..writeln('leftovr expiry report')
-      ..writeln('=====================')
-      ..writeln();
-
-    if (expired.isEmpty && soon.isEmpty) {
-      buffer.writeln('All good — nothing is expiring in the next 3 days.');
-      return buffer.toString();
-    }
-
-    if (expired.isNotEmpty) {
-      buffer.writeln('PAST DATE (${expired.length})');
-      for (final entry in expired) {
-        final days = -entry.daysLeft(now);
-        buffer.writeln('  • ${entry.name} — $days day(s) ago');
-      }
-      buffer.writeln();
-    }
-    if (soon.isNotEmpty) {
-      buffer.writeln('USE SOON (${soon.length})');
-      for (final entry in soon) {
-        final days = entry.daysLeft(now);
-        final when = days == 0 ? 'today' : 'in $days day(s)';
-        buffer.writeln('  • ${entry.name} — $when');
-      }
-      buffer.writeln();
-    }
-    return buffer.toString();
+    final t = now ?? DateTime.now();
+    final itemsJson = entries
+        .map((e) => {
+              'id': e.id,
+              'name': e.name,
+              'category': 'other',
+              'quantity': 1,
+              'unit': 'pcs',
+              'expiry': '${e.expiry.year.toString().padLeft(4, '0')}-${e.expiry.month.toString().padLeft(2, '0')}-${e.expiry.day.toString().padLeft(2, '0')}',
+              'notes': '',
+            })
+        .toList();
+    // Lazy import to avoid circular issues.
+    // ignore: avoid_dynamic_calls
+    return RustBridge.instance.expiryReport(itemsJson, t);
   }
 }
