@@ -1,5 +1,6 @@
 import '../models/fridge_item.dart';
 import '../models/recipe.dart';
+import 'rust_bridge.dart';
 
 /// One recipe scored against what is currently in the fridge.
 class RecipeMatch {
@@ -7,23 +8,24 @@ class RecipeMatch {
     required this.recipe,
     required this.have,
     required this.missing,
+    this.coverageOverride,
   });
 
   final Recipe recipe;
   final List<RecipeIngredient> have;
   final List<RecipeIngredient> missing;
+  final double? coverageOverride;
 
-  double get coverage => recipe.ingredients.isEmpty
+  double get coverage => coverageOverride ?? (recipe.ingredients.isEmpty
       ? 0
-      : have.length / recipe.ingredients.length;
+      : have.length / recipe.ingredients.length);
 
   bool get ready => missing.isEmpty;
 
   String get coverageLabel => '${(coverage * 100).round()}%';
 }
 
-/// Scores the offline catalog against the inventory. No network, no services —
-/// just string matching, so it works on a plane or in a basement.
+/// Scores the offline catalog against the inventory via the Rust core.
 class RecipeMatcher {
   const RecipeMatcher();
 
@@ -32,52 +34,34 @@ class RecipeMatcher {
     String query = '',
     bool readyOnly = false,
   }) {
-    final q = query.trim().toLowerCase();
+    final itemsJson = items.map((i) => i.toJson()).toList();
+    final rows = RustBridge.instance.matchRecipes(itemsJson, query, readyOnly);
     final matches = <RecipeMatch>[];
-
-    for (final recipe in Recipe.catalog) {
-      if (q.isNotEmpty && !recipe.title.toLowerCase().contains(q)) continue;
-
-      final have = <RecipeIngredient>[];
-      final missing = <RecipeIngredient>[];
-      for (final ingredient in recipe.ingredients) {
-        if (_haveIngredient(items, ingredient)) {
-          have.add(ingredient);
-        } else {
-          missing.add(ingredient);
-        }
-      }
-
-      final match = RecipeMatch(
+    for (final row in rows) {
+      final id = row['id'] as String? ?? '';
+      final recipe = Recipe.byId(id);
+      if (recipe == null) continue;
+      final have = _ingredients(row['have']);
+      final missing = _ingredients(row['missing']);
+      final coverage = (row['coverage'] as num?)?.toDouble();
+      matches.add(RecipeMatch(
         recipe: recipe,
         have: have,
         missing: missing,
-      );
-      if (readyOnly && !match.ready) continue;
-      matches.add(match);
+        coverageOverride: coverage,
+      ));
     }
-
-    matches.sort((a, b) {
-      final byCoverage = b.coverage.compareTo(a.coverage);
-      if (byCoverage != 0) return byCoverage;
-      return a.recipe.title.compareTo(b.recipe.title);
-    });
     return matches;
   }
 
-  bool _haveIngredient(List<FridgeItem> items, RecipeIngredient ingredient) {
-    final wanted = ingredient.name.toLowerCase();
-    for (final item in items) {
-      final actual = item.name.toLowerCase();
-      if (actual.contains(wanted) || wanted.contains(actual)) return true;
-      // Crude singular/plural tolerance: tomato / tomatoes, banana / bananas.
-      if (wanted.endsWith('s') && actual.contains(wanted.substring(0, wanted.length - 1))) {
-        return true;
-      }
-      if (actual.endsWith('s') && wanted.contains(actual.substring(0, actual.length - 1))) {
-        return true;
-      }
-    }
-    return false;
+  List<RecipeIngredient> _ingredients(dynamic value) {
+    if (value is! List) return const [];
+    return value.whereType<Map<String, dynamic>>().map((m) {
+      return RecipeIngredient(
+        m['name'] as String? ?? '',
+        (m['quantity'] as num?)?.toInt() ?? 1,
+        m['unit'] as String? ?? 'pcs',
+      );
+    }).toList();
   }
 }
